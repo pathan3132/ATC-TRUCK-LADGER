@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d2b5e">
+<title>ATC Transport</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="IMAGE/icon-192.png">
+<link rel="apple-touch-icon" href="IMAGE/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<section id="login">
+  <img src="IMAGE/icon-512.png" alt="ATC Transport" class="logo">
+  <form id="lf">
+    <h2>Sign in</h2>
+    <label>Username<input name="u" autocomplete="username" autocapitalize="none" required></label>
+    <label>Password<input type="password" name="p" autocomplete="current-password" required></label>
+    <button>Sign in</button>
+    <p id="lerr" role="alert"></p>
+  </form>
+</section>
+
+<div id="app" hidden>
+  <header><b>ATC Transport</b><span id="msg"></span><button id="install" class="link" hidden>Install</button><button id="logout" class="link">Sign out</button></header>
+  <main>
+    <section id="home" class="page"></section>
+    <section id="vehicles" class="page" hidden></section>
+    <section id="trips" class="page" hidden></section>
+    <section id="trip" class="page" hidden></section>
+    <section id="formv" class="page" hidden></section>
+  </main>
+  <nav>
+    <button data-go="home">Home</button>
+    <button data-go="vehicles">Vehicles</button>
+    <button data-go="trips">Trips</button>
+  </nav>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>
