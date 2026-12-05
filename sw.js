@@ -1,5 +1,5 @@
 // Network first: updates show immediately; cache is only the offline fallback.
-const C = 'atc-v2';
+const C = 'atc-v4';
 const FILES = ['./', 'index.html', 'style.css', 'script.js', 'manifest.json', 'IMAGE/icon-192.png', 'IMAGE/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
