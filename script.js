@@ -62,27 +62,78 @@ function calc(t) {
 // ---------- screens ----------
 function tripCard(t) {
   const c = calc(t);
-  return `<button class="card tap" data-act="open" data-id="${t.ID}"><div class="top"><span class="vno">${esc(t.VehicleNo)}</span><b>${inr(t.Freight)}</b></div><div class="route">${esc(t.From)} → ${esc(t.To)}</div><div class="top"><small>${esc(t.Party)} | ${esc(t.Date)}</small><span class="chip ${c.due > 0 ? 'red' : 'green'}">${c.due > 0 ? 'Due ' + inr(c.due) : 'Settled'}</span></div></button>`;
+  return `<button class="card tap" data-act="open" data-id="${t.ID}"><div class="top"><span class="vno">${esc(t.VehicleNo)}</span><b>${inr(t.Freight)}</b></div><div class="route">${esc(t.From)} → ${esc(t.To)}</div><div class="top tpl"><span>Expenses <b>${inr(c.spent)}</b></span><b class="${c.profit < 0 ? 'red' : 'green'}">${c.profit < 0 ? 'Loss' : 'Profit'} ${inr(Math.abs(c.profit))}</b></div><div class="top"><small>${esc(t.Party)} | ${esc(t.Date)}</small><span class="chip ${c.due > 0 ? 'red' : 'green'}">${c.due > 0 ? 'Due ' + inr(c.due) : 'Settled'}</span></div></button>`;
+}
+
+// ---------- period (month / all time) + accounting helpers ----------
+let PER = today().slice(0, 7);                       // 'YYYY-MM' or 'all'
+const inPer = t => PER === 'all' || String(t.Date).startsWith(PER);
+const mLabel = m => new Date(m + '-01T00:00').toLocaleString('en-IN', { month: 'long', year: 'numeric' });
+const shiftM = (m, d) => { const [y, mo] = m.split('-').map(Number), x = new Date(y, mo - 1 + d, 1); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0'); };
+const perName = () => PER === 'all' ? 'All time' : mLabel(PER);
+const plWord = v => v < 0 ? 'Loss' : 'Profit';
+const plCls = v => v < 0 ? 'red' : 'green';
+function agg(trips) {
+  const cs = trips.map(calc), freight = sum(trips, 'Freight'), spent = cs.reduce((s, c) => s + c.spent, 0), rec = cs.reduce((s, c) => s + c.rec, 0);
+  return { n: trips.length, freight, spent, rec, due: cs.reduce((s, c) => s + Math.max(c.due, 0), 0), profit: freight - spent, cs };
+}
+function perBar() {
+  const all = PER === 'all';
+  return `<div class="chips" style="margin:12px 0 8px"><button class="chip pick${all ? '' : ' on'}" data-act="pmode" data-m="${all ? today().slice(0, 7) : PER}">Monthly</button><button class="chip pick${all ? ' on' : ''}" data-act="pmode" data-m="all">All time</button></div>` +
+    (all ? '' : `<div class="card top" style="padding:4px 8px"><button class="x pn" data-act="pshift" data-d="-1" aria-label="Previous month">‹</button><b>${mLabel(PER)}</b><button class="x pn" data-act="pshift" data-d="1" aria-label="Next month">›</button></div>`);
+}
+function hero(a) {
+  return `<div class="hero"><small>${perName()} ${plWord(a.profit)}</small><b style="color:${a.profit < 0 ? '#ff9a9a' : '#7ff0b0'}">${inr(Math.abs(a.profit))}</b>
+    <div class="row"><div><small>Freight</small><b>${inr(a.freight)}</b></div><div><small>Expenses</small><b>${inr(a.spent)}</b></div><div><small>Trips</small><b>${a.n}</b></div></div></div>`;
+}
+function monthRows(trips) {
+  const g = {}; trips.forEach(t => { const k = String(t.Date).slice(0, 7); (g[k] = g[k] || []).push(t); });
+  const ks = Object.keys(g).sort().reverse();
+  return ks.length ? ks.map(k => { const a = agg(g[k]); return `<button class="card tap" data-act="pset" data-m="${k}"><div class="top"><b>${mLabel(k)}</b><b class="${plCls(a.profit)}">${plWord(a.profit)} ${inr(Math.abs(a.profit))}</b></div><small>${a.n} trips | Freight ${inr(a.freight)} | Expenses ${inr(a.spent)}</small></button>`; }).join('') : '<p class="empty">No trips yet.</p>';
 }
 
 function rHome() {
-  const m = today().slice(0, 7), mt = D.Trips.filter(t => String(t.Date).startsWith(m)), mc = mt.map(calc);
   const orph = [...D.Receipts, ...D.Expenses].filter(x => !D.Trips.some(t => t.ID === x.TripID)).length;
   const warn = orph ? `<div class="card warn">${orph} expense/payment entries are not linked to any trip. Check the TripID column in your Google Sheet.</div>` : '';
-  const due = D.Trips.reduce((s, t) => s + Math.max(calc(t).due, 0), 0);
+  const pt = D.Trips.filter(inPer), a = agg(pt);
+  const vrows = D.Vehicles.map(v => ({ v, a: agg(pt.filter(t => t.VehicleID === v.ID)) })).sort((x, y) => y.a.profit - x.a.profit)
+    .map(({ v, a }) => `<button class="card tap" data-act="ov" data-id="${v.ID}"><div class="top"><span class="vno">${esc(v.VehicleNo)}</span><b class="${a.n ? plCls(a.profit) : ''}">${a.n ? plWord(a.profit) + ' ' + inr(Math.abs(a.profit)) : '-'}</b></div><small style="margin-top:6px">${a.n} trips | Freight ${inr(a.freight)} | Expenses ${inr(a.spent)}</small></button>`).join('');
   $('#home').innerHTML = `<div class="bar"><button class="btn a" data-act="add" data-s="Trips">+ New Trip</button><button class="btn" data-act="add" data-s="Vehicles">+ Add Vehicle</button></div>
-  ${warn}<div class="hero"><small>Profit this month</small><b>${inr(mc.reduce((s, c) => s + c.profit, 0))}</b>
-    <div class="row"><div><small>Freight</small><b>${inr(sum(mt, 'Freight'))}</b></div><div><small>Expenses</small><b>${inr(mc.reduce((s, c) => s + c.spent, 0))}</b></div></div></div>
-  <div class="stats"><div><small>Due from parties</small><b class="red">${inr(due)}</b></div><div><small>Vehicles</small><b>${D.Vehicles.length}</b></div></div>
+  ${warn}${perBar()}${hero(a)}
+  <div class="stats"><div><small>Due from parties</small><b class="red">${inr(a.due)}</b></div><div><small>Vehicles</small><b>${D.Vehicles.length}</b></div></div>
+  <h2>Vehicle-wise hisab (${perName()})</h2>${vrows || '<p class="empty">No vehicles yet.</p>'}
+  ${PER === 'all' ? `<h2>Month-wise hisab</h2>${monthRows(D.Trips)}` : ''}
   <h2>Recent trips</h2>${D.Trips.length ? byDate(D.Trips).slice(0, 8).map(tripCard).join('') : '<p class="empty">No trips yet. Tap "New Trip" to start.</p>'}`;
 }
 
 function rVehicles() {
   $('#vehicles').innerHTML = `<div class="bar"><button class="btn a" data-act="add" data-s="Vehicles">+ Add Vehicle</button></div>` +
-    (D.Vehicles.length ? D.Vehicles.map(v => `<div class="card"><div class="top"><span class="vno">${esc(v.VehicleNo)}</span><small>${D.Trips.filter(t => t.VehicleID === v.ID).length} trips</small></div>
+    (D.Vehicles.length ? D.Vehicles.map(v => { const vt = D.Trips.filter(t => t.VehicleID === v.ID), a = agg(vt); return `<div class="card"><div class="top"><span class="vno">${esc(v.VehicleNo)}</span><small>${vt.length} trips</small></div>
     <small style="margin-top:6px">Engine: ${esc(v.EngineNo) || '-'} | Chassis: ${esc(v.ChassisNo) || '-'}</small>
     <div>Owner: <b>${esc(v.OwnerName)}</b> ${v.OwnerContact ? `<a href="tel:${esc(v.OwnerContact)}">${esc(v.OwnerContact)}</a>` : ''}</div>
-    <div class="acts"><button class="btn o" data-act="edit" data-s="Vehicles" data-id="${v.ID}">Edit</button><button class="btn o d" data-act="del" data-s="Vehicles" data-id="${v.ID}">Delete</button></div></div>`).join('') : '<p class="empty">No vehicles yet.</p>');
+    ${vt.length ? `<div style="margin-top:6px">Total ${plWord(a.profit)}: <b class="${plCls(a.profit)}">${inr(Math.abs(a.profit))}</b></div>` : ''}
+    <div class="acts"><button class="btn" data-act="ov" data-id="${v.ID}">Hisab</button><button class="btn o" data-act="edit" data-s="Vehicles" data-id="${v.ID}">Edit</button><button class="btn o d" data-act="del" data-s="Vehicles" data-id="${v.ID}">Delete</button></div></div>`; }).join('') : '<p class="empty">No vehicles yet.</p>');
+}
+
+function rVehicle(id) {
+  const v = D.Vehicles.find(x => x.ID === id);
+  if (!v) return go('vehicles');
+  const vt = D.Trips.filter(t => t.VehicleID === id), pt = vt.filter(inPer), a = agg(pt);
+  const by = {}; a.cs.forEach(c => c.E.forEach(e => { const k = e.Type || 'Other'; by[k] = (by[k] || 0) + n(e.Amount); }));
+  const exp = Object.entries(by).sort((x, y) => y[1] - x[1]).map(([k, val]) => `<div class="card entry"><span>${esc(k)}</span><b>${inr(val)}</b></div>`).join('');
+  $('#vehicle').innerHTML = `<div class="bar"><button class="btn o" data-go="vehicles">Back</button><button class="btn o" data-act="edit" data-s="Vehicles" data-id="${v.ID}">Edit</button></div>
+  <span class="vno">${esc(v.VehicleNo)}</span><small class="sub" style="margin-top:6px">Owner: ${esc(v.OwnerName)}</small>
+  ${perBar()}${hero(a)}
+  <div class="sum" style="margin-top:12px">
+    <div class="r"><span>Freight</span><b>${inr(a.freight)}</b></div>
+    <div class="r"><span>Received from parties</span><span>${inr(a.rec)}</span></div>
+    <div class="r"><span>Balance due</span><b>${inr(a.due)}</b></div>
+    <div class="r"><span>Total expenses</span><span>${inr(a.spent)}</span></div>
+    <div class="r big"><span>${plWord(a.profit)}</span><span${a.profit < 0 ? ' style="color:#ff9a9a"' : ''}>${inr(Math.abs(a.profit))}</span></div>
+  </div>
+  <h2>Expense breakdown</h2>${exp || '<p class="empty">No expenses in this period.</p>'}
+  ${PER === 'all' ? `<h2>Month-wise hisab</h2>${monthRows(vt)}` : ''}
+  <h2>Trips (${perName()})</h2>${pt.length ? byDate(pt).map(tripCard).join('') : '<p class="empty">No trips in this period.</p>'}`;
 }
 
 function rTrips() {
@@ -117,18 +168,18 @@ function rForm() {
 }
 
 // ---------- navigation ----------
-const R = { home: rHome, vehicles: rVehicles, trips: rTrips, trip: rTrip, form: rForm };
+const R = { home: rHome, vehicles: rVehicles, vehicle: rVehicle, trips: rTrips, trip: rTrip, form: rForm };
 function go(p, a) {
   CUR = { p, a };
   document.querySelectorAll('.page').forEach(x => x.hidden = x.id !== (p === 'form' ? 'formv' : p));
-  const tab = p === 'trip' ? 'trips' : p === 'form' ? FM.nav : p;
+  const tab = p === 'trip' ? 'trips' : p === 'vehicle' ? 'vehicles' : p === 'form' ? FM.nav : p;
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.go === tab));
   window.scrollTo(0, 0);
   R[p](a);
 }
 function openForm(sheet, id, trip) {
   const from = CUR.p === 'form' ? { p: 'home' } : { ...CUR };
-  FM = { sheet, id, trip, back: from, nav: from.p === 'trip' ? 'trips' : from.p };
+  FM = { sheet, id, trip, back: from, nav: ({ trip: 'trips', vehicle: 'vehicles' })[from.p] || from.p };
   go('form');
 }
 
@@ -136,9 +187,12 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act],[data-go]');
   if (!b) return;
   if (b.dataset.go) return go(b.dataset.go);
-  const { act, s, id, trip } = b.dataset;
+  const { act, s, id, trip, m, d } = b.dataset;
   if (act === 'pick') { const i = b.parentElement.previousElementSibling.querySelector('input'); i.value = b.dataset.v; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); }
   else if (act === 'open') go('trip', id);
+  else if (act === 'ov') go('vehicle', id);
+  else if (act === 'pmode' || act === 'pset') { PER = m; R[CUR.p](CUR.a); }
+  else if (act === 'pshift') { PER = shiftM(PER, +d); R[CUR.p](CUR.a); }
   else if (act === 'add') openForm(s, undefined, trip);
   else if (act === 'edit') openForm(s, id);
   else if (act === 'back') go(FM.back.p, FM.back.a);
