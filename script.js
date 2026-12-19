@@ -16,7 +16,7 @@ const byDate = a => [...a].sort((x, y) => (x.Date < y.Date ? 1 : -1));
 // ---------- field definitions: [key, label, type, required, options] ----------
 const F = {
   Vehicles: { t: 'Vehicle', f: [['VehicleNo', 'Vehicle number', 'text', 1], ['EngineNo', 'Engine number'], ['ChassisNo', 'Chassis number'], ['OwnerName', 'Owner name', 'text', 1], ['OwnerContact', 'Owner contact', 'tel']] },
-  Trips: { t: 'Trip', f: [['Date', 'Date', 'date', 1], ['VehicleID', 'Vehicle', 'vehicle', 1], ['Party', 'Party name', 'text', 1], ['From', 'From', 'text', 1], ['To', 'To', 'text', 1], ['Freight', 'Freight amount (₹)', 'number', 1]] },
+  Trips: { t: 'Trip', f: [['Date', 'Date', 'date', 1], ['VehicleID', 'Vehicle', 'vehicle', 1], ['Party', 'Party name', 'text', 1], ['From', 'From', 'text', 1], ['To', 'To', 'text', 1], ['Freight', 'Freight amount (₹)', 'number', 1], ['Chakkar', 'Chakkar (round) - pichli trip ke saath jodna ho to chuno', 'chakkar']] },
   Expenses: { t: 'Expense', f: [['Date', 'Date', 'date', 1], ['Type', 'Expense type (type or tap)', 'combo', 1, ['Diesel', 'FASTag', 'Driver Payment', 'Driver Bhatta', 'Repair', 'Toll', 'Loading', 'Unloading', 'Police/RTO', 'Other']], ['Amount', 'Amount (₹)', 'number', 1], ['Remark', 'Remark (optional)']] },
   Receipts: { t: 'Payment', f: [['Date', 'Date', 'date', 1], ['Amount', 'Amount received (₹)', 'number', 1], ['Mode', 'Mode', 'select', 1, ['Cash', 'UPI', 'Bank Transfer', 'Cheque']], ['Note', 'Note (optional) - advance, part payment...', 'combo', 0, ['Advance', 'Part payment', 'Final payment', 'Balance']]] }
 };
@@ -24,6 +24,7 @@ const F = {
 function field([k, l, t, r, o], v) {
   const rq = r ? ' required' : '';
   if (t === 'vehicle') o = D.Vehicles.map(x => [x.ID, x.VehicleNo + ' - ' + x.OwnerName]);
+  if (t === 'chakkar') { o = [['', 'New chakkar (alag hisab)'], ...groupCk().slice(0, 40).map(c => [c.key, c.legs[0].VehicleNo + ' | ' + chain(c.legs) + ' | ' + c.last])]; t = 'select'; }
   if (t === 'combo') {
     const opts = k === 'Type' ? [...new Set([...o, ...D.Expenses.map(x => x.Type)])].filter(Boolean) : o;
     return `<label>${l}<input name="${k}" value="${esc(v)}" autocomplete="off" placeholder="Type here or tap below"${rq}></label><div class="chips">${opts.map(x => `<button type="button" class="chip pick${x === v ? ' on' : ''}" data-act="pick" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
@@ -58,6 +59,20 @@ function calc(t) {
   const rec = sum(R, 'Amount'), spent = sum(E, 'Amount');
   return { R, E, rec, spent, due: n(t.Freight) - rec, profit: n(t.Freight) - spent };
 }
+
+// ---------- chakkar (round = many trips of one vehicle) ----------
+const ck = t => t.Chakkar || t.ID;
+const cmpD = (x, y) => (x.Date > y.Date ? 1 : x.Date < y.Date ? -1 : 0);
+function chain(legs) { let s = ''; legs.forEach((t, i) => { s += i && legs[i - 1].To === t.From ? ' → ' + t.To : (i ? '  •  ' : '') + t.From + ' → ' + t.To; }); return s; }
+function groupCk(trips = D.Trips) {
+  const g = {}; trips.forEach(t => (g[ck(t)] = g[ck(t)] || []).push(t));
+  return Object.entries(g).map(([key, legs]) => { legs.sort(cmpD); return { key, legs, last: legs[legs.length - 1].Date, a: agg(legs) }; }).sort((x, y) => (x.last < y.last ? 1 : x.last > y.last ? -1 : 0));
+}
+function ckCard(c) {
+  const a = c.a, f = c.legs[0];
+  return `<button class="card tap" data-act="ock" data-id="${esc(c.key)}"><div class="top"><span class="vno">${esc(f.VehicleNo)}</span><b>${inr(a.freight)}</b></div><div class="route">${esc(chain(c.legs))}</div><div class="top tpl"><span>${a.n} trips | Expenses <b>${inr(a.spent)}</b></span><b class="${plCls(a.profit)}">${plWord(a.profit)} ${inr(Math.abs(a.profit))}</b></div><div class="top"><small>Chakkar | ${esc(f.Date)} to ${esc(c.last)}</small><span class="chip ${a.due > 0 ? 'red' : 'green'}">${a.due > 0 ? 'Due ' + inr(a.due) : 'Settled'}</span></div></button>`;
+}
+const ckList = lim => { const g = groupCk().slice(0, lim); return g.map(c => c.legs.length > 1 ? ckCard(c) : tripCard(c.legs[0])).join(''); };
 
 // ---------- screens ----------
 function tripCard(t) {
@@ -103,7 +118,7 @@ function rHome() {
   <div class="stats"><div><small>Due from parties</small><b class="red">${inr(a.due)}</b></div><div><small>Vehicles</small><b>${D.Vehicles.length}</b></div></div>
   <h2>Vehicle-wise hisab (${perName()})</h2>${vrows || '<p class="empty">No vehicles yet.</p>'}
   ${PER === 'all' ? `<h2>Month-wise hisab</h2>${monthRows(D.Trips)}` : ''}
-  <h2>Recent trips</h2>${D.Trips.length ? byDate(D.Trips).slice(0, 8).map(tripCard).join('') : '<p class="empty">No trips yet. Tap "New Trip" to start.</p>'}`;
+  <h2>Recent trips / chakkar</h2>${D.Trips.length ? ckList(8) : '<p class="empty">No trips yet. Tap "New Trip" to start.</p>'}`;
 }
 
 function rVehicles() {
@@ -136,9 +151,31 @@ function rVehicle(id) {
   <h2>Trips (${perName()})</h2>${pt.length ? byDate(pt).map(tripCard).join('') : '<p class="empty">No trips in this period.</p>'}`;
 }
 
+function rChakkar(key) {
+  const legs = D.Trips.filter(t => ck(t) === key).sort(cmpD);
+  if (!legs.length) return go('trips');
+  const a = agg(legs), last = legs[legs.length - 1];
+  const by = {}; a.cs.forEach(c => c.E.forEach(e => { const k = e.Type || 'Other'; by[k] = (by[k] || 0) + n(e.Amount); }));
+  const exp = Object.entries(by).sort((x, y) => y[1] - x[1]).map(([k, val]) => `<div class="card entry"><span>${esc(k)}</span><b>${inr(val)}</b></div>`).join('');
+  $('#chakkar').innerHTML = `<div class="bar"><button class="btn o" data-go="trips">Back</button><button class="btn a" data-act="leg" data-id="${last.ID}">+ Next leg / wapsi</button></div>
+  <span class="vno">${esc(legs[0].VehicleNo)}</span>
+  <h2 style="margin-top:8px">${esc(chain(legs))}</h2><small class="sub">${a.n} trips | ${esc(legs[0].Date)} to ${esc(last.Date)}</small>
+  <div class="hero"><small>Chakkar ${plWord(a.profit)}</small><b style="color:${a.profit < 0 ? '#ff9a9a' : '#7ff0b0'}">${inr(Math.abs(a.profit))}</b>
+    <div class="row"><div><small>Freight</small><b>${inr(a.freight)}</b></div><div><small>Expenses</small><b>${inr(a.spent)}</b></div><div><small>Trips</small><b>${a.n}</b></div></div></div>
+  <div class="sum" style="margin-top:12px">
+    <div class="r"><span>Total freight</span><b>${inr(a.freight)}</b></div>
+    <div class="r"><span>Received from parties</span><span>${inr(a.rec)}</span></div>
+    <div class="r"><span>Balance due</span><b>${inr(a.due)}</b></div>
+    <div class="r"><span>Total expenses</span><span>${inr(a.spent)}</span></div>
+    <div class="r big"><span>${plWord(a.profit)}</span><span${a.profit < 0 ? ' style="color:#ff9a9a"' : ''}>${inr(Math.abs(a.profit))}</span></div>
+  </div>
+  <h2>Chakkar expense breakdown</h2>${exp || '<p class="empty">No expenses yet.</p>'}
+  <h2>Trips in this chakkar</h2>${legs.map(tripCard).join('')}`;
+}
+
 function rTrips() {
   $('#trips').innerHTML = `<div class="bar"><button class="btn a" data-act="add" data-s="Trips">+ New Trip</button></div>` +
-    (D.Trips.length ? byDate(D.Trips).map(tripCard).join('') : '<p class="empty">No trips yet.</p>');
+    (D.Trips.length ? ckList(1000) : '<p class="empty">No trips yet.</p>');
 }
 
 function rTrip(id) {
@@ -157,29 +194,31 @@ function rTrip(id) {
     <div class="r big"><span>Profit</span><span>${inr(c.profit)}</span></div>
   </div>
   <div class="two" style="margin-top:14px"><button class="btn a big" data-act="add" data-s="Expenses" data-trip="${t.ID}">+ Expense</button><button class="btn big" data-act="add" data-s="Receipts" data-trip="${t.ID}">+ Payment received</button></div>
+  <button class="btn o big" style="width:100%;margin-top:10px" data-act="leg" data-id="${t.ID}">↩ Wapsi / next trip (isi chakkar me)</button>
+  ${(() => { const cg = groupCk(D.Trips.filter(x => ck(x) === ck(t)))[0]; return cg.legs.length > 1 ? `<button class="card tap" style="margin-top:10px" data-act="ock" data-id="${esc(ck(t))}"><div class="top"><b>Pura chakkar (${cg.legs.length} trips)</b><b class="${plCls(cg.a.profit)}">${plWord(cg.a.profit)} ${inr(Math.abs(cg.a.profit))}</b></div><small>${esc(chain(cg.legs))}</small></button>` : ''; })()}
   <h2>Expenses</h2>${list('Expenses', c.E, r => `<b>${inr(r.Amount)}</b> ${esc(r.Type)}<small>${esc(r.Date)}</small>`)}
   <h2>Payments received</h2>${list('Receipts', c.R, r => `<b>${inr(r.Amount)}</b> ${esc(r.Mode)}<small>${esc(r.Date)}${r.Note ? ' | ' + esc(r.Note) : ''}</small>`)}`;
 }
 
 function rForm() {
-  const { sheet, id } = FM, row = id ? D[sheet].find(x => x.ID === id) : {};
+  const { sheet, id } = FM, row = id ? (() => { const r = D[sheet].find(x => x.ID === id); return sheet === 'Trips' ? { ...r, Chakkar: ck(r) } : r; })() : (FM.prefill || {});
   if (sheet === 'Trips' && !D.Vehicles.length) { $('#formv').innerHTML = '<h2>Add a vehicle first</h2><p class="empty">A trip needs a vehicle.</p><div class="bar"><button class="btn a" data-act="add" data-s="Vehicles">Add vehicle</button></div>'; return; }
   $('#formv').innerHTML = `<h2>${id ? 'Edit' : 'New'} ${F[sheet].t.toLowerCase()}</h2><form class="card" id="ff">${fields(sheet, row)}<button>Save</button><button type="button" class="btn o" data-act="back" style="margin-top:8px;width:100%">Cancel</button></form>`;
 }
 
 // ---------- navigation ----------
-const R = { home: rHome, vehicles: rVehicles, vehicle: rVehicle, trips: rTrips, trip: rTrip, form: rForm };
+const R = { home: rHome, vehicles: rVehicles, vehicle: rVehicle, trips: rTrips, trip: rTrip, chakkar: rChakkar, form: rForm };
 function go(p, a) {
   CUR = { p, a };
   document.querySelectorAll('.page').forEach(x => x.hidden = x.id !== (p === 'form' ? 'formv' : p));
-  const tab = p === 'trip' ? 'trips' : p === 'vehicle' ? 'vehicles' : p === 'form' ? FM.nav : p;
+  const tab = p === 'trip' || p === 'chakkar' ? 'trips' : p === 'vehicle' ? 'vehicles' : p === 'form' ? FM.nav : p;
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.go === tab));
   window.scrollTo(0, 0);
   R[p](a);
 }
-function openForm(sheet, id, trip) {
+function openForm(sheet, id, trip, prefill) {
   const from = CUR.p === 'form' ? { p: 'home' } : { ...CUR };
-  FM = { sheet, id, trip, back: from, nav: ({ trip: 'trips', vehicle: 'vehicles' })[from.p] || from.p };
+  FM = { sheet, id, trip, prefill, back: from, nav: ({ trip: 'trips', chakkar: 'trips', vehicle: 'vehicles' })[from.p] || from.p };
   go('form');
 }
 
@@ -191,6 +230,8 @@ document.addEventListener('click', async e => {
   if (act === 'pick') { const i = b.parentElement.previousElementSibling.querySelector('input'); i.value = b.dataset.v; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); }
   else if (act === 'open') go('trip', id);
   else if (act === 'ov') go('vehicle', id);
+  else if (act === 'ock') go('chakkar', id);
+  else if (act === 'leg') { const t = D.Trips.find(x => x.ID === id); openForm('Trips', undefined, undefined, { Date: today(), VehicleID: t.VehicleID, From: t.To, To: t.From, Chakkar: ck(t) }); }
   else if (act === 'pmode' || act === 'pset') { PER = m; R[CUR.p](CUR.a); }
   else if (act === 'pshift') { PER = shiftM(PER, +d); R[CUR.p](CUR.a); }
   else if (act === 'add') openForm(s, undefined, trip);
@@ -222,12 +263,16 @@ document.addEventListener('submit', async e => {
       ['VehicleNo', 'EngineNo', 'ChassisNo'].forEach(k => data[k] = (data[k] || '').toUpperCase().trim());
       if (D.Vehicles.some(v => v.VehicleNo === data.VehicleNo && v.ID !== id)) { msg('This vehicle number already exists', true); btn.disabled = false; return; }
     }
-    if (sheet === 'Trips') data.VehicleNo = D.Vehicles.find(v => v.ID === data.VehicleID).VehicleNo;
+    if (sheet === 'Trips') {
+      data.VehicleNo = D.Vehicles.find(v => v.ID === data.VehicleID).VehicleNo;
+      data.Chakkar = data.Chakkar || 'C' + Date.now();
+      if (D.Trips.some(x => ck(x) === data.Chakkar && x.VehicleID !== data.VehicleID && x.ID !== id)) { msg('Ye chakkar kisi aur gaadi ka hai. Same gaadi chuno.', true); btn.disabled = false; return; }
+    }
     if (sheet === 'Expenses' || sheet === 'Receipts') { if (!id) data.TripID = FM.trip; ['Type', 'Note', 'Remark'].forEach(k => { if (data[k] !== undefined) data[k] = data[k].trim(); }); }
     await save(sheet, id, data);
     if (sheet === 'Vehicles' && id) for (const t of D.Trips.filter(t => t.VehicleID === id && t.VehicleNo !== data.VehicleNo)) await save('Trips', t.ID, { VehicleNo: data.VehicleNo });
     msg('Saved');
-    go(FM.back.p, FM.back.a);
+    if (sheet === 'Trips' && !id) go('trip', D.Trips[D.Trips.length - 1].ID); else go(FM.back.p, FM.back.a);
   } catch (err) { fail(err); btn.disabled = false; }
 });
 

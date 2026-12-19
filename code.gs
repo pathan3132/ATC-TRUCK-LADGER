@@ -5,7 +5,7 @@ const DEFAULT_USER = 'admin', DEFAULT_PASS = 'admin123';
 const SHEETS = {
   Users:    ['Username','PasswordHash','Name'],
   Vehicles: ['ID','VehicleNo','EngineNo','ChassisNo','OwnerName','OwnerContact'],
-  Trips:    ['ID','Date','VehicleID','VehicleNo','Party','From','To','Freight'],
+  Trips:    ['ID','Date','VehicleID','VehicleNo','Party','From','To','Freight','Chakkar'],
   Receipts: ['ID','TripID','Date','Amount','Mode','Note'],
   Expenses: ['ID','TripID','Date','Type','Amount','Remark']
 };
